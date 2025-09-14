@@ -8,14 +8,13 @@ using UnityEngine;
 
 public class WordsManager : MonoBehaviour
 {
-    public Dictionary<char, List<string>> allWords = new Dictionary<char, List<string>>();
+    private Dictionary<char, List<string>> _allWords = new Dictionary<char, List<string>>();
     
     public List<string> usedWords;
     
     [SerializeField] private TextAsset dictionary;
 
     public bool repeated;
-
     
     #region Singleton
     //THE SINGLETON EXPERIENCE
@@ -48,13 +47,13 @@ public class WordsManager : MonoBehaviour
         {
             char first = word[0];
 
-            if (!allWords.ContainsKey(first))
+            if (!_allWords.ContainsKey(first))
             {
-                allWords[first] = new List<string>();
+                _allWords[first] = new List<string>();
             }
             
             string formatted = new string(word.Where(c => char.IsLetter(c)).ToArray());
-            allWords[first].Add(formatted);
+            _allWords[first].Add(formatted);
         }
     }
 
@@ -71,9 +70,9 @@ public class WordsManager : MonoBehaviour
         
         //check if in dictionary
         char first = word[0];
-        if (allWords.ContainsKey(first))
+        if (_allWords.ContainsKey(first))
         {
-            if (allWords[first].Contains(word))
+            if (_allWords[first].Contains(word))
             {
                 usedWords.Add(word);
                 return true;

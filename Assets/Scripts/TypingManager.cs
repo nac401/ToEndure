@@ -1,9 +1,12 @@
 using System.Collections;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 
 public class TypingManager : MonoBehaviour
 {
+    public static bool InGame;
+    
     [Header("Typing")]
     [SerializeField] private TMP_Text typingText;
     private string _currentWord = string.Empty;
@@ -12,7 +15,7 @@ public class TypingManager : MonoBehaviour
     [SerializeField] private TMP_Text scoreText;
     [SerializeField] private int startingTarget = 15;
     [SerializeField] private float scoreIncrement = 1.2f;
-    private int _tasks = 0;
+    public int tasks = 0;
     private int _currentScore = 0;
     private int _targetScore = 0;
 
@@ -39,6 +42,7 @@ public class TypingManager : MonoBehaviour
         "the company has noticed your diligence", "your industry is captivating", "blessed be the work"
     };
     private Coroutine _endRoundCoroutine;
+    private Coroutine _startGameCoroutine;
 
     [Header("Timing")] 
     [SerializeField] private float shortWait = 0.4f;
@@ -50,6 +54,44 @@ public class TypingManager : MonoBehaviour
     private WaitForSeconds _wait;
     private WaitForSeconds _longWait;
     private WaitForSeconds _extraLongWait;
+
+    [Header("Tutorial")] 
+    [SerializeField] private bool enableTutorial = false;
+    [SerializeField] private bool skipLoading = false;
+    [SerializeField] private GameObject tutorial;
+
+    [Header("Modifiers")] 
+    [SerializeField] private int roundsPerModifier = 3;
+    [SerializeField] private ModifierManager modifierManager;
+    public Dictionary<char, int> enhanceLetterDic = new Dictionary<char, int>();
+    public Dictionary<char, float> firstLetterMultDic = new Dictionary<char, float>();
+    public Dictionary<int, float> wordSizeMultDic = new Dictionary<int, float>();
+    private Coroutine _modifierCoroutine;
+    
+    [Header("Strikes")]
+    [SerializeField] private StrikesManager strikeManager;
+    [SerializeField] private TMP_Text failureDisplay;
+    [SerializeField] private GameObject finalDisplay;
+    private Coroutine _errorCoroutine;
+    private Coroutine _failureCoroutine;
+    
+    #region Singleton
+    //THE SINGLETON EXPERIENCE
+    public static TypingManager Instance;
+
+    private void Awake()
+    {
+        //THERE CAN ONLY BE ONE
+        if (Instance != null && Instance != this)
+        {
+            Destroy(this);
+        }
+        else
+        {
+            Instance = this;
+        }
+    }
+    #endregion
 
     #region Start and Update
 
@@ -69,12 +111,33 @@ public class TypingManager : MonoBehaviour
         
         //set target text
         SetScoreText();
+
+        if (enableTutorial)
+        {
+            TurnOffAllDisplays();
+            tutorial.SetActive(true);
+            return;
+        }
+        
+        //start game
+        StartGame();
     }
 
     private void Update()
     {
+        if (!InGame) return;
         GetPlayerInput();
-        UpdateScore();
+        
+        //see if timer is finished
+        if (timerBar.timerDone)
+        {
+            TriggerFailure(true);
+            return;
+        }
+        
+        //see if score finished
+        if (_currentScore < _targetScore) return;
+        EndRound();
     }
 
     #endregion
@@ -85,6 +148,9 @@ public class TypingManager : MonoBehaviour
 
         //did not input anything
         if (input.Equals("")) return;
+        
+        //put sfx here
+        //key click sfx
         
         //submit word
         if (Input.GetKey(KeyCode.Return) || Input.GetKey(KeyCode.Space))
@@ -117,6 +183,9 @@ public class TypingManager : MonoBehaviour
 
     private void SubmitWord()
     {
+        //if word not word, return
+        if (_currentWord == string.Empty) return;
+        
         //if word is not verified
         if (!WordsManager.Instance.VerifyWord(_currentWord))
         {
@@ -131,17 +200,29 @@ public class TypingManager : MonoBehaviour
             typingText.text = _currentWord;
             
             //show feedback
-            if (WordsManager.Instance.repeated) ShowForSeconds(repeatedFeedback, timeShown);
-            else ShowForSeconds(invalidFeedback, timeShown);
+            if (WordsManager.Instance.repeated)
+            {
+                //feedback if repeated
+                ShowForSeconds(repeatedFeedback, timeShown);
+                
+                //put sfx here
+            }
+            else
+            {
+                //feedback if invalid
+                ShowForSeconds(invalidFeedback, timeShown);
+                
+                //put sfx here
+            }
+            
+            //trigger strike
+            TriggerStrike();
             
             return;
         }
         
-        //add score
-        foreach (char c in _currentWord)
-        {
-            _currentScore++;
-        }
+        //do score
+        CalculateScore();
         SetScoreText();
         
         //add time
@@ -155,22 +236,50 @@ public class TypingManager : MonoBehaviour
         
         //show feedback
         ShowForSeconds(acceptedFeedback, timeShown);
+        
+        //put sfx here
     }
 
     #region Score
 
-    private void UpdateScore()
+    private void CalculateScore()
     {
-        if (_currentScore < _targetScore) return;
-        IncrementScore();
-        EndRound();
+        float tempScore = 0;
+        
+        //add score
+        foreach (char c in _currentWord)
+        {
+            //add enhanced points
+            foreach (char key in enhanceLetterDic.Keys)
+            {
+                if (c == key) tempScore += enhanceLetterDic[key];
+            }
+            
+            //add standard point
+            tempScore++;
+        }
+        
+        //mult first letter
+        foreach (char key in firstLetterMultDic.Keys)
+        {
+            if (key == _currentWord[0]) tempScore *= firstLetterMultDic[key];
+        }
+
+        //mult size
+        foreach (int key in wordSizeMultDic.Keys)
+        {
+            if (key <= _currentWord.Length) tempScore *= wordSizeMultDic[key];
+        }
+
+        _currentScore += Mathf.RoundToInt(tempScore);
+        Debug.Log(tempScore);
     }
 
     private void IncrementScore()
     {
-        _tasks++;
+        tasks++;
         _currentScore = 0;
-        _targetScore = Mathf.RoundToInt(startingTarget * Mathf.Pow(scoreIncrement, _tasks));
+        _targetScore = Mathf.RoundToInt(startingTarget * Mathf.Pow(scoreIncrement, tasks));
         SetScoreText();
     }
 
@@ -203,6 +312,41 @@ public class TypingManager : MonoBehaviour
     }
 
     #endregion
+    
+    #region Start Round
+
+    public void StartGame()
+    {
+        if (_startGameCoroutine != null) StopCoroutine(_startGameCoroutine);
+        _startGameCoroutine = StartCoroutine(StartGameCoroutine());
+    }
+
+    private IEnumerator StartGameCoroutine()
+    {
+        //not in game
+        InGame = false;
+        
+        //TURN OFF ALL DISPLAYS
+        TurnOffAllDisplays();
+
+        //SET LOADING IF NOT SKIPPED
+        if (!skipLoading)
+        {
+            yield return _shortWait;
+        
+            loadingDisplay.SetActive(true);
+
+            yield return _extraLongWait;
+        
+            loadingDisplay.SetActive(false);
+        }
+        
+        yield return _shortWait;
+        
+        InitializeGameDisplay();
+    }
+    
+    #endregion
 
     #region End Round
 
@@ -214,14 +358,21 @@ public class TypingManager : MonoBehaviour
 
     private IEnumerator EndRoundCoroutine()
     {
-        //GAME DISPLAY OFF AND TIMER PAUSED
+        //not in game anymore
+        InGame = false;
+        
+        //ALL DISPLAYS OFF AND TIMER PAUSED
         timerBar.paused = true;
-        gameDisplay.SetActive(false);
+        
+        yield return _shortWait;
+        
+        //TURN OFF ALL DISPLAYS
+        TurnOffAllDisplays();
 
         yield return _wait;
 
         //SET END ROUND
-        endRoundText.text = "TASK " + _tasks;
+        endRoundText.text = "TASK " + tasks;
         endRoundText.gameObject.SetActive(true);
 
         yield return _longWait;
@@ -247,11 +398,139 @@ public class TypingManager : MonoBehaviour
 
         yield return _extraLongWait;
         
-        //LOADING OFF AND GAME START
+        //LOADING OFF
         loadingDisplay.gameObject.SetActive(false);
-        gameDisplay.SetActive(true);
-        timerBar.ResetTimer();
+
+        //TRIGGER MODIFIER IF APPROPRIATE # ROUNDS HAVE PASSED
+        if (tasks % roundsPerModifier == 0)
+        {
+            OfferModifier();
+            yield break;
+        }
+        
+        InitializeGameDisplay();
     }
 
     #endregion
+
+    #region Failure and Strikes
+    
+    private void TriggerStrike()
+    {
+        if (_errorCoroutine != null) StopCoroutine(_errorCoroutine);
+        _errorCoroutine = StartCoroutine(TriggerErrorCoroutine());
+    }
+
+    private IEnumerator TriggerErrorCoroutine()
+    {
+        yield return _shortWait;
+        
+        strikeManager.Strike();
+        
+        //put sfx here
+        
+        if (strikeManager.OutOfStrikes()) TriggerFailure(false);
+    }
+
+    private void TriggerFailure(bool byTime)
+    {
+        if (_failureCoroutine != null) StopCoroutine(_failureCoroutine);
+        _failureCoroutine = StartCoroutine(TriggerFailureCoroutine(byTime)); 
+    }
+
+    private IEnumerator TriggerFailureCoroutine(bool byTime)
+    {
+        //is failed
+        InGame = false;
+        
+        yield return _shortWait;
+        
+        //TURN OFF ALL DISPLAYS
+        TurnOffAllDisplays();
+        
+        yield return _shortWait;
+        
+        //TRIGGER FAILURE DISPLAY
+        failureDisplay.gameObject.SetActive(true);
+
+        if (byTime) failureDisplay.text = "QUOTA MISSED";
+        else failureDisplay.text = "INCOMPETENCE";
+        
+        yield return _longWait;
+        
+        failureDisplay.gameObject.SetActive(false);
+        
+        loadingDisplay.SetActive(true);
+
+        yield return _longWait;
+        
+        TurnOffAllDisplays();
+
+        yield return _shortWait;
+
+        finalDisplay.SetActive(true);
+    }
+
+    #endregion
+
+    #region Modifier Section
+
+    private void OfferModifier()
+    {
+        if (_modifierCoroutine != null) StopCoroutine(_modifierCoroutine);
+        _modifierCoroutine = StartCoroutine(OfferModifierCoroutine());
+    }
+
+    private IEnumerator OfferModifierCoroutine()
+    {
+        //turn all off
+        TurnOffAllDisplays();
+        
+        yield return _shortWait;
+        
+        modifierManager.gameObject.SetActive(true);
+        modifierManager.GenerateModifiers(true);
+        
+        yield return new WaitUntil(() => modifierManager.modifierSelected);
+        
+        modifierManager.gameObject.SetActive(false);
+
+        yield return _shortWait;
+        
+        loadingDisplay.gameObject.SetActive(true);
+
+        yield return _longWait;
+        
+        InitializeGameDisplay();
+    }
+
+    #endregion
+
+    private void TurnOffAllDisplays()
+    {
+        tutorial.SetActive(false);
+        gameDisplay.SetActive(false);
+        endRoundText.gameObject.SetActive(false);
+        endRoundMessage.gameObject.SetActive(false);
+        loadingDisplay.SetActive(false);
+        modifierManager.gameObject.SetActive(false);
+        finalDisplay.SetActive(false);
+        failureDisplay.gameObject.SetActive(false);
+    }
+
+    private void InitializeGameDisplay()
+    {
+        //TURN OFF ALL DISPLAYS
+        TurnOffAllDisplays();
+        
+        //GAME START
+        gameDisplay.SetActive(true);
+        timerBar.ResetTimer();
+        
+        //increment score
+        IncrementScore();
+        
+        //in game now
+        InGame = true;
+    }
 }
