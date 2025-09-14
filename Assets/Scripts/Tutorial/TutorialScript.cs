@@ -25,7 +25,7 @@ public class TutorialScript : MonoBehaviour
 
             if (tutorialIndex >= tutorialSlides.Length)
             {
-                typingManager.StartGame();
+                TypingManager.Instance.tutorialFinished = true;
                 return;
             }
             

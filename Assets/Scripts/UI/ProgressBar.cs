@@ -48,9 +48,9 @@ public class ProgressBar : MonoBehaviour
         timerDone = false;
     }
 
-    public void ResetTimer()
+    public void ResetTimer(float time)
     {
-        target = startingTimer;
+        target = time;
         current = target;
         timerDone = false;
         paused = false;

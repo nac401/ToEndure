@@ -9,6 +9,24 @@ public class StrikesManager : MonoBehaviour
     [SerializeField] private GameObject prefab;
 
     private List<StrikeScript> strikes = new List<StrikeScript>();
+    
+    #region Singleton
+    //THE SINGLETON EXPERIENCE
+    public static StrikesManager Instance;
+
+    private void Awake()
+    {
+        //THERE CAN ONLY BE ONE
+        if (Instance != null && Instance != this)
+        {
+            Destroy(this);
+        }
+        else
+        {
+            Instance = this;
+        }
+    }
+    #endregion
 
     private void Start()
     {
@@ -32,12 +50,19 @@ public class StrikesManager : MonoBehaviour
         }
     }
 
-    private void IncreaseMaxStrikes()
+    public void IncreaseMaxStrikes()
     {
         //increase max
         maxStrikes++;
         
         //re-init strikes
+        InitializeStrikes();
+    }
+
+    public void ClearAllStrikes()
+    {
+        numStrikes = 0;
+        DestroyAllStrikes();
         InitializeStrikes();
     }
 

@@ -12,21 +12,26 @@ public class TypingManager : MonoBehaviour
     private string _currentWord = string.Empty;
 
     [Header("Score")]
+    public int currentScore = 0;
     [SerializeField] private TMP_Text scoreText;
     [SerializeField] private int startingTarget = 15;
     [SerializeField] private float scoreIncrement = 1.2f;
     public int tasks = 0;
-    private int _currentScore = 0;
+    public float doubleLetterMult = 1f;
+    public float sameLetterFrontBackMult = 1f;
+    public int pointsPerWord = 0;
     private int _targetScore = 0;
 
     [Header("Timer")] 
-    [SerializeField] private float timePerWord = 2f;
+    public float timePerWord = 2f;
+    public float startingTime = 10f;
     [SerializeField] private ProgressBar timerBar;
 
     [Header("Feedback")] 
     [SerializeField] private GameObject acceptedFeedback;
     [SerializeField] private GameObject invalidFeedback;
     [SerializeField] private GameObject repeatedFeedback;
+    [SerializeField] private GameObject restrictionFeedback;
     [SerializeField] private float timeShown = 0.5f;
     private Coroutine _showCoroutine;
 
@@ -59,6 +64,7 @@ public class TypingManager : MonoBehaviour
     [SerializeField] private bool enableTutorial = false;
     [SerializeField] private bool skipLoading = false;
     [SerializeField] private GameObject tutorial;
+    public bool tutorialFinished = false;
 
     [Header("Modifiers")] 
     [SerializeField] private int roundsPerModifier = 3;
@@ -74,6 +80,17 @@ public class TypingManager : MonoBehaviour
     [SerializeField] private GameObject finalDisplay;
     private Coroutine _errorCoroutine;
     private Coroutine _failureCoroutine;
+
+    [Header("Restrictions")]
+    public char firstLetterOnly = '?';
+    public char lastLetterOnly = '?';
+    public int wordSizeOnly = 0;
+
+    [Header("Audio")] 
+    [SerializeField] private AudioClip startupClip;
+    [SerializeField] private float volume;
+    [SerializeField] private ErrorAudio errorAudio;
+    
     
     #region Singleton
     //THE SINGLETON EXPERIENCE
@@ -111,13 +128,6 @@ public class TypingManager : MonoBehaviour
         
         //set target text
         SetScoreText();
-
-        if (enableTutorial)
-        {
-            TurnOffAllDisplays();
-            tutorial.SetActive(true);
-            return;
-        }
         
         //start game
         StartGame();
@@ -136,7 +146,7 @@ public class TypingManager : MonoBehaviour
         }
         
         //see if score finished
-        if (_currentScore < _targetScore) return;
+        if (currentScore < _targetScore) return;
         EndRound();
     }
 
@@ -148,9 +158,6 @@ public class TypingManager : MonoBehaviour
 
         //did not input anything
         if (input.Equals("")) return;
-        
-        //put sfx here
-        //key click sfx
         
         //submit word
         if (Input.GetKey(KeyCode.Return) || Input.GetKey(KeyCode.Space))
@@ -186,37 +193,57 @@ public class TypingManager : MonoBehaviour
         //if word not word, return
         if (_currentWord == string.Empty) return;
         
+        //check first letter
+        if (firstLetterOnly != '?' && _currentWord[0] != firstLetterOnly)
+        {
+            Debug.Log("FIRST LETTER FAILED");
+            
+            //entry denied
+            EntryDenied();
+
+            //feedback
+            ShowForSeconds(restrictionFeedback, timeShown);
+            
+            return;
+        }
+
+        //check last letter
+        if (lastLetterOnly != '?' && _currentWord[^1] != lastLetterOnly)
+        {
+            Debug.Log("LAST LETTER FAILED");
+            
+            //entry denied
+            EntryDenied();
+            
+            //feedback
+            ShowForSeconds(restrictionFeedback, timeShown);
+
+            return;
+        }
+
+        //check word size
+        if (wordSizeOnly != 0 && _currentWord.Length < wordSizeOnly)
+        {
+            Debug.Log("WORD SIZE FAILED");
+            
+            //entry denied
+            EntryDenied();
+            
+            //feedback
+            ShowForSeconds(restrictionFeedback, timeShown);
+
+            return;
+        }
+        
         //if word is not verified
         if (!WordsManager.Instance.VerifyWord(_currentWord))
         {
-            //reset score
-            _currentScore = 0;
-            SetScoreText();
-            
-            //make current word nothing
-            _currentWord = "";
-        
-            //print to tmp
-            typingText.text = _currentWord;
+            //entry denied
+            EntryDenied();
             
             //show feedback
-            if (WordsManager.Instance.repeated)
-            {
-                //feedback if repeated
-                ShowForSeconds(repeatedFeedback, timeShown);
-                
-                //put sfx here
-            }
-            else
-            {
-                //feedback if invalid
-                ShowForSeconds(invalidFeedback, timeShown);
-                
-                //put sfx here
-            }
-            
-            //trigger strike
-            TriggerStrike();
+            if (WordsManager.Instance.repeated) ShowForSeconds(repeatedFeedback, timeShown);
+            else ShowForSeconds(invalidFeedback, timeShown);
             
             return;
         }
@@ -240,6 +267,21 @@ public class TypingManager : MonoBehaviour
         //put sfx here
     }
 
+    private void EntryDenied()
+    {
+        //make current word nothing
+        _currentWord = "";
+        
+        //print to tmp
+        typingText.text = _currentWord;
+            
+        //trigger strike
+        TriggerStrike();
+        
+        //put sfx here
+        errorAudio.Play();
+    }
+
     #region Score
 
     private void CalculateScore()
@@ -258,6 +300,29 @@ public class TypingManager : MonoBehaviour
             //add standard point
             tempScore++;
         }
+
+        //add bonus per word
+        tempScore += pointsPerWord;
+        
+        //---NOW CALC MULT
+        
+        //double letter mult
+        for (int i = 1; i < _currentWord.Length - 1; i++)
+        {
+            if (_currentWord[i] == _currentWord[i - 1] || _currentWord[i] == _currentWord[i + 1])
+            {
+                Debug.Log("HAS DOUBLE LETTER");
+                tempScore *= doubleLetterMult;
+                break;
+            }   
+        }
+        
+        //first letter front back mult
+        if (_currentWord[0] == _currentWord[^1])
+        {
+            Debug.Log("HAS SAME FIRST AND LAST LETTER");
+            tempScore *= sameLetterFrontBackMult;
+        }
         
         //mult first letter
         foreach (char key in firstLetterMultDic.Keys)
@@ -271,21 +336,21 @@ public class TypingManager : MonoBehaviour
             if (key <= _currentWord.Length) tempScore *= wordSizeMultDic[key];
         }
 
-        _currentScore += Mathf.RoundToInt(tempScore);
+        currentScore += Mathf.RoundToInt(tempScore);
         Debug.Log(tempScore);
     }
 
     private void IncrementScore()
     {
         tasks++;
-        _currentScore = 0;
+        currentScore = 0;
         _targetScore = Mathf.RoundToInt(startingTarget * Mathf.Pow(scoreIncrement, tasks));
         SetScoreText();
     }
 
     private void SetScoreText()
     {
-        scoreText.text = _currentScore + " / " + _targetScore;
+        scoreText.text = currentScore + " / " + _targetScore;
     }
 
     #endregion
@@ -332,16 +397,41 @@ public class TypingManager : MonoBehaviour
         //SET LOADING IF NOT SKIPPED
         if (!skipLoading)
         {
+            AudioManager.Instance.PlaySound(startupClip, volume);
+            
             yield return _shortWait;
         
             loadingDisplay.SetActive(true);
 
+            yield return _extraLongWait;
+            
             yield return _extraLongWait;
         
             loadingDisplay.SetActive(false);
         }
         
         yield return _shortWait;
+        
+        if (enableTutorial)
+        {
+            TurnOffAllDisplays();
+            tutorial.SetActive(true);
+            yield return new WaitUntil(() => tutorialFinished);
+        }
+        
+        TurnOffAllDisplays();
+        
+        //SET LOADING IF NOT SKIPPED
+        if (!skipLoading)
+        {
+            yield return _shortWait;
+        
+            loadingDisplay.SetActive(true);
+            
+            yield return _longWait;
+        
+            loadingDisplay.SetActive(false);
+        }
         
         InitializeGameDisplay();
     }
@@ -405,6 +495,12 @@ public class TypingManager : MonoBehaviour
         if (tasks % roundsPerModifier == 0)
         {
             OfferModifier();
+            yield break;
+        }
+
+        if (tasks == 5 || tasks == 11 || tasks == 23)
+        {
+            OfferNegativeModifier();
             yield break;
         }
         
@@ -489,7 +585,36 @@ public class TypingManager : MonoBehaviour
         yield return _shortWait;
         
         modifierManager.gameObject.SetActive(true);
-        modifierManager.GenerateModifiers(true);
+        modifierManager.GenerateModifiers();
+        
+        yield return new WaitUntil(() => modifierManager.modifierSelected);
+        
+        modifierManager.gameObject.SetActive(false);
+
+        yield return _shortWait;
+        
+        loadingDisplay.gameObject.SetActive(true);
+
+        yield return _longWait;
+        
+        InitializeGameDisplay();
+    }
+
+    private void OfferNegativeModifier()
+    {
+        if (_modifierCoroutine != null) StopCoroutine(_modifierCoroutine);
+        _modifierCoroutine = StartCoroutine(OfferNegativeModifierCoroutine());
+    }
+
+    private IEnumerator OfferNegativeModifierCoroutine()
+    {
+        //turn all off
+        TurnOffAllDisplays();
+        
+        yield return _shortWait;
+        
+        modifierManager.gameObject.SetActive(true);
+        modifierManager.GenerateNegativeModifiers();
         
         yield return new WaitUntil(() => modifierManager.modifierSelected);
         
@@ -525,7 +650,7 @@ public class TypingManager : MonoBehaviour
         
         //GAME START
         gameDisplay.SetActive(true);
-        timerBar.ResetTimer();
+        timerBar.ResetTimer(startingTime);
         
         //increment score
         IncrementScore();
